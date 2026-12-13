@@ -1,0 +1,263 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Bit URL Shortener 1.7.0
+    # is a fast, lightweight
+    # self-hosted URL shortener
+    # with minimal click
+    # tracking, in one
+    # container on your
+    # TerraMaster NAS. It is
+    # API-only: there is no web
+    # admin page and no login
+    # page. Short links answer
+    # at http://<NAS>:19052/<slug>
+    # and redirect to the long
+    # URL; you manage links
+    # through the REST API at
+    # http://<NAS>:19052/api/links
+    # with an X-Api-Key header
+    # (see the key file below),
+    # for example a POST to
+    # /api/links with a JSON
+    # body holding a url field
+    # creates a link, and a GET
+    # on /api/links lists them.
+    # GET /api/ping answers
+    # without a key.
+    # Packaged unmodified from
+    # the upstream author's
+    # official Docker Hub image
+    # sjdonado/bit:1.7.0,
+    # version-pinned for amd64
+    # and arm64 (verified from
+    # the Docker Hub API), not
+    # latest. Links, users and
+    # click records live in one
+    # embedded SQLite database,
+    # so no external database
+    # or service is needed.
+    # Licence: MIT (upstream
+    # LICENSE bundled verbatim
+    # as upstream-LICENSE.txt).
+    # bit is a project of its
+    # upstream author and the
+    # name is not used to
+    # endorse this package.
+    image: sjdonado/bit:1.7.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # One mount: the app data
+    # folder's data/ is
+    # /usr/src/app/sqlite in
+    # the container, the
+    # upstream SQLite folder.
+    # It holds data.db (links,
+    # API-key users and click
+    # records: user agent,
+    # browser, operating
+    # system, country derived
+    # locally from the bundled
+    # GeoLite2 database, and
+    # referrer host; no cookies
+    # are set and the visitor
+    # IP address itself is not
+    # stored) and
+    # admin-api-key.txt, the
+    # generated admin API key
+    # (mode 600, see the
+    # wrapper below). Privacy:
+    # all of it lives only in
+    # this folder; anyone who
+    # can read it can use the
+    # API key and see the click
+    # records, so treat the
+    # folder and its backups as
+    # private. Deleting the app
+    # data folder deletes the
+    # database and the key
+    # together. Use a local
+    # disk, not an SMB/NFS
+    # share (database locking).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/usr/src/app/sqlite
+    # Short links and the API:
+    # http://<NAS>:19052/<slug>
+    # and
+    # http://<NAS>:19052/api/links
+    # (4000 inside the
+    # container, the only
+    # published port). Plain
+    # HTTP. Authentication:
+    # there is no default or
+    # fixed credential. On
+    # first start the wrapper
+    # below creates one admin
+    # user with a random API
+    # key and writes that key
+    # to admin-api-key.txt in
+    # the app data folder's
+    # data/ subfolder; read it
+    # there and send it as the
+    # X-Api-Key header. API
+    # calls without a valid key
+    # are rejected with 401.
+    # Short-link redirects are
+    # public by design: anyone
+    # who knows a slug can
+    # follow it, so do not put
+    # secrets in short links.
+    # Keep port 19052 on a
+    # trusted LAN, or publish
+    # it only through an HTTPS
+    # reverse proxy you
+    # control.
+    ports:
+      - "19052:4000"
+    # No secret is written in
+    # this file. ADMIN_NAME and
+    # ADMIN_API_KEY are
+    # deliberately not set: the
+    # wrapper creates the admin
+    # user with the upstream
+    # cli instead, so no key
+    # ever appears in this file
+    # or in the container log.
+    # APP_URL only fills the
+    # refer field of API
+    # responses; it ships as
+    # http://localhost:19052,
+    # so replace localhost with
+    # your NAS name or address
+    # (or edit APP_URL to your
+    # own domain) when you use
+    # a returned short link.
+    # The database URL is the
+    # upstream SQLite default,
+    # pinned here so the
+    # package cannot drift to
+    # an external database.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - ENV=production
+      - PORT=4000
+      - HOST=0.0.0.0
+      - APP_URL=http://localhost:19052
+      - DATABASE_URL=sqlite3://./sqlite/data.db
+      - HOME=/usr/src/app/sqlite
+    # Runs as the unprivileged
+    # user 1000:1000 from the
+    # first process; no root
+    # phase and no capability
+    # is requested. The
+    # upstream image declares
+    # no USER (root by
+    # default), but its program
+    # files and bundled data
+    # are world-readable and
+    # the app only writes its
+    # SQLite database and the
+    # key file in the app data
+    # folder, so it runs
+    # unprivileged. The app
+    # data folder must be
+    # writable by uid 1000 and
+    # gid 1000. No privileged
+    # mode, host networking or
+    # devices are used.
+    user: "1000:1000"
+    # Wrapper: on first start
+    # only (no non-empty key
+    # file yet), create the
+    # admin user with the
+    # upstream cli, which
+    # generates a random API
+    # key, capture its output
+    # so the key never reaches
+    # the container log, and
+    # write the key to
+    # admin-api-key.txt with
+    # mode 600. An existing key
+    # file is never
+    # overwritten, so links and
+    # the key survive restarts
+    # and recreation. If you
+    # delete the key file, the
+    # next start creates a new
+    # admin user with a new key;
+    # the old key stays valid
+    # until you delete that
+    # user with the upstream
+    # cli (--delete-user).
+    # Additional users can be
+    # created the same way
+    # (--create-user=NAME).
+    # Verified live: the app
+    # starts, /api/ping
+    # answers 200, creating a
+    # link and following its
+    # redirect work, calls
+    # without a key get 401,
+    # and the log holds no key.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        umask 077
+        mkdir -p /usr/src/app/sqlite
+        if [ ! -s /usr/src/app/sqlite/admin-api-key.txt ]; then
+          out="$$(cli --create-user=Admin)"
+          key="$$(printf '%s' "$$out" | sed -n 's/.*X-Api-Key: //p')"
+          if [ -z "$$key" ]; then
+            echo "Failed to create the admin user" >&2
+            exit 1
+          fi
+          printf '%s\n' "$$key" > /usr/src/app/sqlite/admin-api-key.txt
+          chmod 600 /usr/src/app/sqlite/admin-api-key.txt
+          unset out key
+        fi
+        exec bit
+    # Real probe: the upstream
+    # /api/ping endpoint
+    # answers 200 with a pong
+    # body once the server is
+    # up, and needs no API key.
+    # It only talks to
+    # 127.0.0.1 inside the
+    # container, using the
+    # image's own BusyBox wget,
+    # with any proxy variables
+    # cleared so the probe
+    # stays local.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1:4000/api/ping || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    # Third-party API
+    # disclosure: this package
+    # sends no telemetry and
+    # works offline. The
+    # user-agent regexes and
+    # the GeoLite2 country
+    # database are bundled in
+    # the image and used
+    # locally; the upstream
+    # cli --update-parsers
+    # download is not run by
+    # this package. If an
+    # administrator runs that
+    # upstream update manually,
+    # it downloads those two
+    # data files from GitHub
+    # (ua-parser and a GeoLite2
+    # mirror) and sends no link
+    # or click data.
+
+x-app-meta:
+  web:
+    port: 19052
+    protocol: http
